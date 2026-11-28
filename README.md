@@ -1,7 +1,7 @@
 # ZakoAI Proxy · Windows 10/11 与 Android 打包仓
 
 上游：[mizaawa/ZakoProxyCLI](https://github.com/mizaawa/ZakoProxyCLI)
-本仓基线：**v0.14.2**（同步上游 v0.14.1 GPT-6.2 Astra/Sol 策略与 v0.14.2 控制台全页面加载提速后重新打包）
+本仓基线：**v0.14.7**（同步上游 v0.14.3–v0.14.7 自动按模型选择策略、多来源策略正文恢复、服务商 5 分钟定时刷新余额与安全入口规范化）
 
 ## 构建产物（GitHub Actions）
 
@@ -9,18 +9,18 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `ZakoAI-Proxy-0.14.2-Windows-x64.exe` | Windows 单文件版，双击即用（自动展开 DLL 与控制台资源） |
-| `ZakoAI-Proxy-0.14.2-Windows-x64.zip` | Windows 目录版，解压后跑 `start.bat` |
-| `ZakoAIProxy-0.14.2-android.apk` | Android 安装包，包名 `io.zakoai.proxy`，minSdk 26 / targetSdk 35 |
+| `ZakoAI-Proxy-0.14.7-Windows-x64.exe` | Windows 单文件版，双击即用（自动展开 DLL 与控制台资源） |
+| `ZakoAI-Proxy-0.14.7-Windows-x64.zip` | Windows 目录版，解压后跑 `start.bat` |
+| `ZakoAIProxy-0.14.7-android.apk` | Android 安装包，包名 `io.zakoai.proxy`，minSdk 26 / targetSdk 35 |
 | `SHA256SUMS.txt` | 三个产物的校验值 |
 
-> Android 工程的 `app/src/main/jniLibs/<abi>/libzakoai.so` 由 CI 调用 `src/ZakoProxyCLI-0.14.2/build-android.sh` 自动交叉编译；本地需要手动出包时也可先运行该脚本再执行 `gradle assembleRelease`。
+> Android 工程的 `app/src/main/jniLibs/<abi>/libzakoai.so` 由 CI 调用 `src/ZakoProxyCLI-0.14.7/build-android.sh` 自动交叉编译；本地需要手动出包时也可先运行该脚本再执行 `gradle assembleRelease`。
 
 ## 仓库结构
 
 ```
 .github/workflows/         GitHub Actions 自动构建（Windows EXE/ZIP + Android APK）
-src/ZakoProxyCLI-0.14.2/   上游 0.14.2 源码 + 本次改造（Rust / 前端）
+src/ZakoProxyCLI-0.14.7/   上游 0.14.7 源码 + 本次改造（Rust / 前端）
 android/                   Android 工程（AGP 8.7.3 / Gradle 8.9 / JDK 21）
 windows/                   Windows 启动器源码 ZakoAI.Desktop.cs
 scripts/                   打包脚本 pack-win.ps1
@@ -33,7 +33,7 @@ release/                   发布说明/产物目录
 
 ### 1. 便携化（沿用 0.13.2 时期改造，已随 0.13.3 重编）
 
-- `src/ZakoProxyCLI-0.14.2/src/presets.rs`：新增 26 条服务商预设与 `AuthStyle` 枚举
+- `src/ZakoProxyCLI-0.14.7/src/presets.rs`：新增 26 条服务商预设与 `AuthStyle` 枚举
 - `api.rs`：`/api/presets`、`/api/accounts/parse-credential` 两个接口 + 粘贴式凭据解析
 - `proxy.rs`：按账号 `auth_style` 分派 `Authorization` / `x-api-key` / `x-goog-api-key`；
   修正 `/v1beta/openai` 被二次拼 `/v1` 的 404
@@ -42,19 +42,22 @@ release/                   发布说明/产物目录
 - `embedded.rs` / `launcher.rs`：JNI 与 DLL 两个宿主入口
 - `web/src/PresetPicker.tsx` 等：预设选择器与粘贴导入 UI
 
-### 2. 本次（0.14.2）同步与改动
+### 2. 本次（0.14.7）同步与改动
 
-- 同步上游 `v0.14.1`：新增 GPT-6.2 Astra / Sol（`coldcoffee-gpt-6.2-astra-v1`、`coldcoffee-gpt-6.2-sol-v1`）独立精确绑定策略与冷咖啡模板来源修订
-- 同步上游 `v0.14.2`：控制台全页面加载提速（按页懒加载分包、前端会话级内存缓存 `ResourceCache`、列表 50 行分页、Vite 预压缩 `.gz` + `ServeFile::precompressed_gzip()`、`/api/keys?usage=false` / `/api/profiles?summary=true` / `/api/stats?recent=false` 轻量查询与 SQLite 按键聚合优化）
-- 保留本仓定制：`presets.rs` 26 条预设与粘贴式凭据解析、`zako-break` 策略、`embedded.rs` / `launcher.rs` 宿主入口、移除横幅广告、静态资源扩展名 `Content-Type` 显式映射（规避 Windows 注册表 MIME 覆盖导致的 `nosniff` 白屏）
-- 版本号全线升到 `0.14.2`：`Cargo.toml`、`Cargo.android.toml`、`Cargo.lock`、`web/package.json`、`web/package-lock.json`、`Dockerfile`、`android/app/build.gradle.kts`（versionCode 1402）、`BuildInfo.java`、`ZakoAI.Desktop.cs`、`pack-win.ps1`
-- `.github/workflows/build.yml` 同步升至 `0.14.2` 并补充前端单元测试与构建产物检查（`npm test` / `npm run test:build`）
+- 同步上游 `v0.14.3`–`v0.14.7`：
+  - 按模型自动匹配策略与模板（`/api/strategy-models` + `strategy_models` 保存字段 + 密钥编辑器简化勾选）
+  - 全来源策略正文恢复（51 个固定模型条目与 16 个冷咖啡模板，含 `opencode`、Gemini 4、GLM 5.4、Claude Fable 5.2 等）
+  - 服务商余额与消费每 5 分钟后台自动刷新（同步接入 `main.rs`、`embedded.rs` 与 `launcher.rs`）
+  - 安全入口与 `X-Console-Path` 尾随斜杠规范化
+- 保留本仓定制：`presets.rs` 26 条预设与粘贴式凭据解析、`zako-break` 策略向后兼容解析、`embedded.rs` / `launcher.rs` 宿主入口、移除横幅广告、静态资源扩展名 `Content-Type` 显式映射、Android `stageWeb` 排除 `.gz` 避免 AAPT 重复资产冲突、保留管理员密码 12–256 位长度校验
+- 版本号全线升到 `0.14.7`：`Cargo.toml`、`Cargo.android.toml`、`Cargo.lock`、`SOURCE.json`、`web/package.json`、`web/package-lock.json`、`Dockerfile`、`android/app/build.gradle.kts`（versionCode 1407）、`BuildInfo.java`、`ZakoAI.Desktop.cs`、`pack-win.ps1`
+- `.github/workflows/build.yml` 同步升至 `0.14.7`，并将后端集成测试目标更新为 `strategy_models` 与 `console_security_entry`
 
 ## 从源码重建
 
 ```bash
 # 1. Rust（Windows）
-cd src/ZakoProxyCLI-0.14.2
+cd src/ZakoProxyCLI-0.14.7
 cargo build --release            # → target/release/{zakoai-proxy.exe, zakoai_proxy.dll}
 
 # 2. 前端
