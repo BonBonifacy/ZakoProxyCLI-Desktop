@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_VERSION: "0.16.0"
-  CRATE_DIR: src/ZakoProxyCLI-0.16.0
+  APP_VERSION: "0.16.3"
+  CRATE_DIR: src/ZakoProxyCLI-0.16.3
 
 jobs:
   verify-and-frontend:
@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: src/ZakoProxyCLI-0.16.0/web/package-lock.json
+          cache-dependency-path: src/ZakoProxyCLI-0.16.3/web/package-lock.json
 
       - name: Build frontend console
         working-directory: ${{ env.CRATE_DIR }}/web
@@ -95,7 +95,7 @@ jobs:
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File scripts/pack-win.ps1 `
-            -BuildDir "${{ github.workspace }}\src\ZakoProxyCLI-0.16.0" `
+            -BuildDir "${{ github.workspace }}\src\ZakoProxyCLI-0.16.3" `
             -WorkDir "${{ github.workspace }}" `
             -ReleaseDir "${{ github.workspace }}\out" `
             -Version "${{ env.APP_VERSION }}"

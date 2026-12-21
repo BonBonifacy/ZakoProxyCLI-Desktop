@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-val webDist: File = file("../../src/ZakoProxyCLI-0.16.0/web/dist")
+val webDist: File = file("../../src/ZakoProxyCLI-0.16.3/web/dist")
 
 android {
     namespace = "io.zakoai.proxy"
@@ -13,8 +13,8 @@ android {
         applicationId = "io.zakoai.proxy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1600
-        versionName = "0.16.0"
+        versionCode = 1603
+        versionName = "0.16.3"
     }
 
     signingConfigs {

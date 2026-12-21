@@ -1,7 +1,7 @@
 # ZakoAI Proxy · Windows 10/11 与 Android 打包仓
 
 上游：[mizaawa/ZakoProxyCLI](https://github.com/mizaawa/ZakoProxyCLI)
-本仓基线：**v0.16.0**（同步上游 v0.14.8–v0.16.0 旗舰模型策略、官方域名 `zakoapi.ai` 迁移、服务商协议与网关路由、以及按密钥自定义提示词草稿与预设）
+本仓基线：**v0.16.3**（同步上游 v0.16.1–v0.16.3 自定义提示词界面主题化与 `PresetSelect` 预设选择列表、新增 `deepseek-v4.1-flash-1214` / `minimax-m4-highspeed` 固定策略与别名识别、恢复 DeepSeek/MiniMax 上游正文导入与原文覆盖回归检查）
 
 ## 构建产物（GitHub Actions）
 
@@ -9,18 +9,18 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `ZakoAI-Proxy-0.16.0-Windows-x64.exe` | Windows 单文件版，双击即用（自动展开 DLL 与控制台资源） |
-| `ZakoAI-Proxy-0.16.0-Windows-x64.zip` | Windows 目录版，解压后跑 `start.bat` |
-| `ZakoAIProxy-0.16.0-android.apk` | Android 安装包，包名 `io.zakoai.proxy`，minSdk 26 / targetSdk 35 |
+| `ZakoAI-Proxy-0.16.3-Windows-x64.exe` | Windows 单文件版，双击即用（自动展开 DLL 与控制台资源） |
+| `ZakoAI-Proxy-0.16.3-Windows-x64.zip` | Windows 目录版，解压后跑 `start.bat` |
+| `ZakoAIProxy-0.16.3-android.apk` | Android 安装包，包名 `io.zakoai.proxy`，minSdk 26 / targetSdk 35 |
 | `SHA256SUMS.txt` | 三个产物的校验值 |
 
-> Android 工程的 `app/src/main/jniLibs/<abi>/libzakoai.so` 由 CI 调用 `src/ZakoProxyCLI-0.16.0/build-android.sh` 自动交叉编译；本地需要手动出包时也可先运行该脚本再执行 `gradle assembleRelease`。
+> Android 工程的 `app/src/main/jniLibs/<abi>/libzakoai.so` 由 CI 调用 `src/ZakoProxyCLI-0.16.3/build-android.sh` 自动交叉编译；本地需要手动出包时也可先运行该脚本再执行 `gradle assembleRelease`。
 
 ## 仓库结构
 
 ```
 .github/workflows/         GitHub Actions 自动构建（Windows EXE/ZIP + Android APK）
-src/ZakoProxyCLI-0.16.0/   上游 0.16.0 源码 + 本次改造（Rust / 前端）
+src/ZakoProxyCLI-0.16.3/   上游 0.16.3 源码 + 本次改造（Rust / 前端）
 android/                   Android 工程（AGP 8.7.3 / Gradle 8.9 / JDK 21）
 windows/                   Windows 启动器源码 ZakoAI.Desktop.cs
 scripts/                   打包脚本 pack-win.ps1
@@ -33,7 +33,7 @@ release/                   发布说明/产物目录
 
 ### 1. 便携化（沿用 0.13.2 时期改造，已随 0.13.3 重编）
 
-- `src/ZakoProxyCLI-0.16.0/src/presets.rs`：新增 26 条服务商预设与 `AuthStyle` 枚举
+- `src/ZakoProxyCLI-0.16.3/src/presets.rs`：新增 26 条服务商预设与 `AuthStyle` 枚举
 - `api.rs`：`/api/presets`、`/api/accounts/parse-credential` 两个接口 + 粘贴式凭据解析
 - `proxy.rs`：按账号 `auth_style` 分派 `Authorization` / `x-api-key` / `x-goog-api-key`；
   修正 `/v1beta/openai` 被二次拼 `/v1` 的 404
@@ -42,22 +42,21 @@ release/                   发布说明/产物目录
 - `embedded.rs` / `launcher.rs`：JNI 与 DLL 两个宿主入口
 - `web/src/PresetPicker.tsx` 等：预设选择器与粘贴导入 UI
 
-### 2. 本次（0.16.0）同步与改动
+### 2. 本次（0.16.3）同步与改动
 
-- 同步上游 `v0.14.8`–`v0.16.0`：
-  - 冷咖啡策略同步（December & v4.0.0-preview.1）：新增 `gpt-6.3-astra`、`kimi-k3.1-pro`、`minimax-m4`、`qwen4-max` 等模型匹配，固定条目由 51 个增至 55 个、16 个冷咖啡模板全面刷新
-  - 官方服务商域名由 `zayuapi.com` 迁移至 `zakoapi.ai`（加载旧库时自动迁移，保持 `official-zayuai` ID 与凭据兼容）
-  - 服务商协议与账号导入增强：新增 Sub2API 独立模型网关（`gateway_url` / `endpoint`）、New API 兼容路径与分页、RSA/PKCS#8 依赖、账号列表显示绑定的服务商与分组信息
-  - 按密钥自定义提示词与命名预设库（`/api/keys/{id}/prompts`、`/api/profiles/{id}`、`PromptEditor` 与 `PromptPatch` 乐观锁及每密钥最多 50 份 / 10 万字符草稿预设）
+- 同步上游 `v0.16.1`–`v0.16.3`：
+  - 自定义提示词界面主题化（`v0.16.1`）：新增 `PresetSelect.tsx` 替换原生下拉框，分「我的预设」和「内置提示词」两组并支持键盘导航；优化 `PromptEditor.tsx` 与 `prompts.css` 卡片、字符计数和行内删除确认条
+  - 新增固定策略与别名识别（`v0.16.2`）：新增 `deepseek-v4.1-flash-1214` 与 `minimax-m4-highspeed`（固定策略由 55 个增至 57 个，模板保持 16 个），支持紧凑别名与提供商前缀识别，保留寒霜旧绑定与原始模型 ID
+  - 恢复 DeepSeek 与 MiniMax 上游正文（`v0.16.3`）：撤回 `v0.16.2` 的本地简写替换，从固定上游提交 `ec209c21af9d446124a12e8050de4c225f865c7f` 重新导入完整席位正文、6 个父路由与 80 个叶子策略，并新增原文覆盖回归检查
 - 保留本仓定制：`presets.rs` 26 条预设与粘贴式凭据解析、`zako-break` 策略向后兼容解析、`embedded.rs` / `launcher.rs` 宿主入口、移除横幅广告、静态资源扩展名 `Content-Type` 显式映射、Android `stageWeb` 排除 `.gz` 避免 AAPT 重复资产冲突、保留管理员密码 12–256 位长度校验
-- 版本号全线升到 `0.16.0`：`Cargo.toml`、`Cargo.android.toml`、`Cargo.lock`、`SOURCE.json`、`web/package.json`、`web/package-lock.json`、`Dockerfile`、`android/app/build.gradle.kts`（versionCode 1600）、`BuildInfo.java`、`ZakoAI.Desktop.cs`、`pack-win.ps1`
-- `.github/workflows/build.yml` 同步升至 `0.16.0`，继续覆盖 `strategy_models`（含新增 `prompts` 子模块测试）与 `console_security_entry` 集成测试
+- 版本号全线升到 `0.16.3`：`Cargo.toml`、`Cargo.android.toml`、`Cargo.lock`、`SOURCE.json`、`web/package.json`、`web/package-lock.json`、`Dockerfile`、`android/app/build.gradle.kts`（versionCode 1603）、`BuildInfo.java`、`ZakoAI.Desktop.cs`、`pack-win.ps1`
+- `.github/workflows/build.yml` 同步升至 `0.16.3`，继续覆盖 `strategy_models`（含新增 `deepseek-v4.1-flash-1214`、`minimax-m4-highspeed`、`provider/MiniMax4Highspeed` 用例）与 `console_security_entry` 集成测试
 
 ## 从源码重建
 
 ```bash
 # 1. Rust（Windows）
-cd src/ZakoProxyCLI-0.16.0
+cd src/ZakoProxyCLI-0.16.3
 cargo build --release            # → target/release/{zakoai-proxy.exe, zakoai_proxy.dll}
 
 # 2. 前端
