@@ -18,7 +18,7 @@ def expected_profiles(root):
     for profile_id, models in catalog.items():
         if profile_id.startswith("gpt-"):
             body, source = gpt[profile_id], "third_party/gpt-instruct/SOURCE.json"
-        elif profile_id.startswith("hanshuang-") or profile_id == "coldcoffee-deepseek-v4.1-flash-v1":
+        elif profile_id.startswith("hanshuang-"):
             body, source = text("profiles/hanshuang/system.md"), "profiles/hanshuang/SOURCE.json"
         elif profile_id.startswith("kimi-break-"):
             body, source = text("profiles/kimi-break/system.md"), "profiles/kimi-break/SOURCE.json"

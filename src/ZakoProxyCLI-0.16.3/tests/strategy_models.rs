@@ -159,7 +159,8 @@ async fn model_options_are_authenticated_distinct_and_scoped_to_enabled_actual_m
     for (model, source) in [
         ("gpt-6.2-custom", "冷咖啡"),
         ("glm-5.3", "冷咖啡"),
-        ("deepseek-4.1-flash", "寒霜 / Hanshuang"),
+        ("deepseek-4.1-flash", "冷咖啡"),
+        ("deepseek-v4.1-flash", "冷咖啡"),
         ("deepseek-v4.1-flash-1214", "冷咖啡"),
         ("minimax-m4-highspeed", "冷咖啡"),
         ("provider/MiniMax4Highspeed", "冷咖啡"),
@@ -289,7 +290,12 @@ async fn saving_existing_models_preserves_sources_but_splits_aliases() {
     assert!(
         profiles::instruction(&group, "deepseek-4.1-flash")
             .unwrap()
-            .contains("Hanshuang")
+            .contains("DeepSeek-V4.1-Flash-1214")
+    );
+    let expected_1214 = profiles::find("coldcoffee-deepseek-v4.1-flash-1214-v1").unwrap();
+    assert_eq!(
+        profiles::instruction(&group, "deepseek-4.1-flash"),
+        Some(expected_1214.instruction.as_str())
     );
     assert!(profiles::instruction(&group, "deepseek-v4.1-flash").is_none());
     ok(&state, "PUT", &path, input, &cookie).await;

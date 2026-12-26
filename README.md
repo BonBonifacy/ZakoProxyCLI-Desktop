@@ -48,7 +48,7 @@ release/                   发布说明/产物目录
   - 自定义提示词界面主题化（`v0.16.1`）：新增 `PresetSelect.tsx` 替换原生下拉框，分「我的预设」和「内置提示词」两组并支持键盘导航；优化 `PromptEditor.tsx` 与 `prompts.css` 卡片、字符计数和行内删除确认条
   - 新增固定策略与别名识别（`v0.16.2`）：新增 `deepseek-v4.1-flash-1214` 与 `minimax-m4-highspeed`（固定策略由 55 个增至 57 个，模板保持 16 个），支持紧凑别名与提供商前缀识别，保留寒霜旧绑定与原始模型 ID
   - 恢复 DeepSeek 与 MiniMax 上游正文（`v0.16.3`）：撤回 `v0.16.2` 的本地简写替换，从固定上游提交 `ec209c21af9d446124a12e8050de4c225f865c7f` 重新导入完整席位正文、6 个父路由与 80 个叶子策略，并新增原文覆盖回归检查
-- 保留本仓定制：`presets.rs` 26 条预设与粘贴式凭据解析、`zako-break` 策略向后兼容解析、`embedded.rs` / `launcher.rs` 宿主入口、移除横幅广告、静态资源扩展名 `Content-Type` 显式映射、Android `stageWeb` 排除 `.gz` 避免 AAPT 重复资产冲突、保留管理员密码 12–256 位长度校验
+- 保留本仓定制：`presets.rs` 26 条预设与粘贴式凭据解析、`zako-break` 策略向后兼容解析、`deepseek-v4.1-flash` / `deepseek-4.1-flash`（`coldcoffee-deepseek-v4.1-flash-v1`）默认自动匹配冷咖啡 `DeepSeek-V4.1-Flash-1214` 策略（`deepseek-flash` 仍保留寒霜来源，旧配置迁移向后兼容）、`embedded.rs` / `launcher.rs` 宿主入口、移除横幅广告、静态资源扩展名 `Content-Type` 显式映射、Android `stageWeb` 排除 `.gz` 避免 AAPT 重复资产冲突、保留管理员密码 12–256 位长度校验
 - 版本号全线升到 `0.16.3`：`Cargo.toml`、`Cargo.android.toml`、`Cargo.lock`、`SOURCE.json`、`web/package.json`、`web/package-lock.json`、`Dockerfile`、`android/app/build.gradle.kts`（versionCode 1603）、`BuildInfo.java`、`ZakoAI.Desktop.cs`、`pack-win.ps1`
 - `.github/workflows/build.yml` 同步升至 `0.16.3`，继续覆盖 `strategy_models`（含新增 `deepseek-v4.1-flash-1214`、`minimax-m4-highspeed`、`provider/MiniMax4Highspeed` 用例）与 `console_security_entry` 集成测试
 

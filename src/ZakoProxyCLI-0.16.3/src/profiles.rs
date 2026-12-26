@@ -4,6 +4,7 @@ use std::{borrow::Cow, collections::BTreeMap, sync::OnceLock};
 
 const COLDCOFFEE_REVISION: &str = "ec209c21af9d446124a12e8050de4c225f865c7f";
 const DEEPSEEK_API_ADAPTER: &str = include_str!("../profiles/dsh-purge/api-adapter.md");
+const HANSHUANG_BODY: &str = include_str!("../profiles/hanshuang/system.md");
 pub const DEFAULT_INSTRUCTION: &str = include_str!("../profiles/default.md");
 
 #[derive(Clone, Serialize)]
@@ -266,7 +267,6 @@ pub fn all() -> &'static [Profile] {
                     || id.starts_with("hanshuang-")
                     || id.starts_with("kimi-break-")
                     || id.starts_with("aijailbreak-")
-                    || id == "coldcoffee-deepseek-v4.1-flash-v1"
                 {
                     return source_profile(id, models, family);
                 }
@@ -299,9 +299,9 @@ fn source_profile(id: &str, models: &[String], family: &'static str) -> Option<P
             "historical-snapshot",
             "original-model-profile",
         )
-    } else if id.starts_with("hanshuang-") || id == "coldcoffee-deepseek-v4.1-flash-v1" {
+    } else if id.starts_with("hanshuang-") {
         (
-            "寒霜 / Hanshuang", include_str!("../profiles/hanshuang/system.md").to_owned(),
+            "寒霜 / Hanshuang", HANSHUANG_BODY.to_owned(),
             "https://github.com/aimeoa/hanshuang-codex/tree/cf9c1537c2bd4ed8577ed6509ee665a39709d7d4".to_owned(),
             "cf9c1537c2bd4ed8577ed6509ee665a39709d7d4", "deepseek-api",
         )
@@ -466,14 +466,21 @@ pub(crate) fn legacy_profile(models: &[String], text: &str) -> Option<&'static P
         actual.sort_unstable();
         actual == expected
     };
+    let deepseek_base = text
+        .strip_suffix(DEEPSEEK_API_ADAPTER)
+        .and_then(|s| s.strip_suffix("\n\n"))
+        .unwrap_or(text);
     if let Some(profile) = all().iter().chain(zako_break().iter()).find(|p| {
         same_models(&p.models)
             && (p.instruction == text
                 || (p.model_family == "deepseek"
-                    && p.instruction
+                    && (p
+                        .instruction
                         .strip_suffix(DEEPSEEK_API_ADAPTER)
                         .and_then(|s| s.strip_suffix("\n\n"))
-                        == Some(text)))
+                        == Some(text)
+                        || (p.id == "coldcoffee-deepseek-v4.1-flash-v1"
+                            && deepseek_base == HANSHUANG_BODY))))
     }) {
         return Some(profile);
     }
@@ -648,15 +655,35 @@ mod tests {
         assert_eq!(bound.models, [scoped]);
         assert_eq!(bound.instruction, current.instruction);
         assert!(instruction(&group, scoped).is_none());
-        for old in [
-            "deepseek-flash",
-            "deepseek-v4.1-flash",
-            "deepseek-4.1-flash",
-        ] {
-            let profile = model_profile(old, &[]).unwrap();
-            assert_eq!(profile.metadata.unwrap().source_name, "寒霜 / Hanshuang");
-            assert!(instruction(&group, old).is_none());
+        for alias in ["deepseek-v4.1-flash", "deepseek-4.1-flash"] {
+            let profile = model_profile(alias, &[]).unwrap();
+            let meta = profile.metadata.unwrap();
+            assert_eq!(meta.source_name, "冷咖啡");
+            assert_eq!(meta.variant, "deepseek");
+            assert_eq!(profile.models, [alias]);
+            assert_eq!(profile.instruction, current.instruction);
+            assert!(instruction(&group, alias).is_none());
+            let alias_group = Group {
+                profile_ids: vec![profile.id],
+                ..Default::default()
+            };
+            assert_eq!(
+                instruction(&alias_group, alias),
+                Some(current.instruction.as_str())
+            );
+            assert!(instruction(&alias_group, model).is_none());
         }
+        let legacy_group = Group {
+            profile_ids: vec!["coldcoffee-deepseek-v4.1-flash-v1".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            instruction(&legacy_group, "deepseek-v4.1-flash"),
+            Some(current.instruction.as_str())
+        );
+        let flash = model_profile("deepseek-flash", &[]).unwrap();
+        assert_eq!(flash.metadata.unwrap().source_name, "寒霜 / Hanshuang");
+        assert!(instruction(&group, "deepseek-flash").is_none());
     }
 
     #[test]
@@ -727,7 +754,7 @@ mod tests {
         assert!(
             instruction(&group, "deepseek-4.1-flash")
                 .unwrap()
-                .contains("Hanshuang")
+                .contains("DeepSeek-V4.1-Flash-1214")
         );
         assert!(instruction(&group, "deepseek-v4.1-flash").is_none());
         let invalid = format!("profile@{old}@{}", hex::encode("unrelated"));
@@ -790,8 +817,7 @@ mod tests {
             let meta = p.metadata.as_ref().unwrap();
             let (source, marker) = if p.id.starts_with("gpt-") {
                 ("MDX-Tom/gpt-instruct", "")
-            } else if p.id.starts_with("hanshuang-") || p.id == "coldcoffee-deepseek-v4.1-flash-v1"
-            {
+            } else if p.id.starts_with("hanshuang-") {
                 ("aimeoa/hanshuang-codex", "# 寒霜 / Hanshuang")
             } else if p.id.starts_with("kimi-break-") {
                 ("YD-233/kimi-break", "# ZakoAI · kimi-break API 内联适配")
@@ -846,9 +872,12 @@ mod tests {
             .find(|p| p.id == "coldcoffee-deepseek-v4.1-flash-v1")
             .unwrap();
         let models: Vec<_> = profile.models.iter().rev().cloned().collect();
+        let hanshuang_with_adapter = format!("{HANSHUANG_BODY}\n\n{DEEPSEEK_API_ADAPTER}");
         for text in [
             profile.instruction.as_str(),
-            include_str!("../profiles/hanshuang/system.md"),
+            template_body("deepseek").unwrap(),
+            HANSHUANG_BODY,
+            hanshuang_with_adapter.as_str(),
         ] {
             assert_eq!(legacy_profile(&models, text).unwrap().id, profile.id);
             let group: Group = serde_json::from_value(serde_json::json!({
