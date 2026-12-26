@@ -379,5 +379,146 @@ async fn invalid_selections_fail_without_mutation_or_implicit_fallback() {
     assert_eq!(state.store.config().unwrap().keys[0].profile_ids, before);
 }
 
+#[tokio::test]
+async fn manual_strategy_overrides_support_templates_sources_and_auto_reset() {
+    let (_dir, state, cookie) = fixture().await;
+    let catalog = ok(&state, "GET", "/api/strategy-templates", Value::Null, &cookie).await;
+    assert_eq!(catalog["templates"].as_array().unwrap().len(), 16);
+    assert!(!catalog["sources"].as_array().unwrap().is_empty());
+
+    let created = ok(
+        &state,
+        "POST",
+        "/api/keys",
+        json!({
+            "name": "manual-override",
+            "group_id": "main",
+            "strategy_models": ["unknown", "deepseek-v4.1-flash"],
+            "strategy_overrides": {
+                "unknown": "template:deepseek",
+                "deepseek-v4.1-flash": "template:codex"
+            }
+        }),
+        &cookie,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap();
+    let path = format!("/api/keys/{id}");
+    let options = ok(
+        &state,
+        "GET",
+        &format!("/api/strategy-models?group_id=main&key_id={id}"),
+        Value::Null,
+        &cookie,
+    )
+    .await;
+    let unknown_row = options
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["model"] == "unknown")
+        .unwrap();
+    assert_eq!(unknown_row["selected"], true);
+    assert_eq!(unknown_row["manual"], true);
+    assert_eq!(unknown_row["override_spec"], "template:deepseek");
+
+    let ds_row = options
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["model"] == "deepseek-v4.1-flash")
+        .unwrap();
+    assert_eq!(ds_row["selected"], true);
+    assert_eq!(ds_row["manual"], true);
+    assert_eq!(ds_row["override_spec"], "template:codex");
+
+    let group = Group {
+        profile_ids: state.store.config().unwrap().keys[0].profile_ids.clone(),
+        ..Default::default()
+    };
+    let expected_1214 = profiles::find("coldcoffee-deepseek-v4.1-flash-1214-v1").unwrap();
+    assert_eq!(
+        profiles::instruction(&group, "unknown"),
+        Some(expected_1214.instruction.as_str())
+    );
+    assert!(
+        profiles::instruction(&group, "deepseek-v4.1-flash")
+            .unwrap()
+            .contains("GPT-6.3 Astra")
+    );
+
+    // Override with an alternate built-in source (Hanshuang) and then reset back to auto.
+    ok(
+        &state,
+        "PUT",
+        &path,
+        json!({
+            "name": "manual-override",
+            "group_id": "main",
+            "strategy_models": ["deepseek-v4.1-flash"],
+            "strategy_overrides": {
+                "deepseek-v4.1-flash": "source:hanshuang-deepseek-flash-v1"
+            }
+        }),
+        &cookie,
+    )
+    .await;
+    let group = Group {
+        profile_ids: state.store.config().unwrap().keys[0].profile_ids.clone(),
+        ..Default::default()
+    };
+    assert!(
+        profiles::instruction(&group, "deepseek-v4.1-flash")
+            .unwrap()
+            .contains("# 寒霜 / Hanshuang")
+    );
+
+    let before = state.store.config().unwrap().keys[0].profile_ids.clone();
+    assert_eq!(
+        request(
+            &state,
+            "PUT",
+            &path,
+            json!({
+                "name": "manual-override",
+                "group_id": "main",
+                "strategy_models": ["deepseek-v4.1-flash"],
+                "strategy_overrides": {
+                    "deepseek-v4.1-flash": "template:does-not-exist"
+                }
+            }),
+            &cookie,
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(state.store.config().unwrap().keys[0].profile_ids, before);
+
+    ok(
+        &state,
+        "PUT",
+        &path,
+        json!({
+            "name": "manual-override",
+            "group_id": "main",
+            "strategy_models": ["deepseek-v4.1-flash"],
+            "strategy_overrides": {
+                "deepseek-v4.1-flash": "auto"
+            }
+        }),
+        &cookie,
+    )
+    .await;
+    let reset_group = Group {
+        profile_ids: state.store.config().unwrap().keys[0].profile_ids.clone(),
+        ..Default::default()
+    };
+    assert_eq!(
+        profiles::instruction(&reset_group, "deepseek-v4.1-flash"),
+        Some(expected_1214.instruction.as_str())
+    );
+}
+
 #[path = "strategy_models/prompts.rs"]
 mod prompts;

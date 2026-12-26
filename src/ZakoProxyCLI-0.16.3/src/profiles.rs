@@ -26,6 +26,20 @@ pub struct ProfileMetadata {
     pub validation: &'static str,
 }
 
+#[derive(Clone, Serialize)]
+pub struct SelectableSource {
+    pub id: String,
+    pub name: String,
+    pub source_name: &'static str,
+    pub model_family: &'static str,
+}
+
+pub struct ResolvedInstruction<'a> {
+    pub id: String,
+    pub label: String,
+    pub text: &'a str,
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct ProfileTemplate {
     pub id: String,
@@ -225,7 +239,7 @@ pub fn model_profile(model: &str, selected: &[String]) -> Option<Profile> {
 }
 
 fn template_instruction(template: &'static ProfileTemplate, model: &str) -> &'static str {
-    if model_family(model) == Some("deepseek") {
+    if model_family(model) == Some("deepseek") || template.id == "deepseek" {
         &template.deepseek_instruction
     } else {
         template.instruction
@@ -388,6 +402,98 @@ fn bound_source(id: &str) -> Option<(&'static Profile, String)> {
     Some((profile, model))
 }
 
+fn bound_custom_source(id: &str) -> Option<(&'static Profile, String)> {
+    let (source, encoded) = id.strip_prefix("source@")?.split_once('@')?;
+    let model = decode_bound_model(encoded)?;
+    let profile = all()
+        .iter()
+        .chain(zako_break().iter())
+        .find(|p| p.id == source)?;
+    Some((profile, model))
+}
+
+pub fn bind_override(model: &str, spec: &str) -> Option<Profile> {
+    if !valid_bound_model(model) {
+        return None;
+    }
+    let encoded = hex::encode(model);
+    if encoded.len() > 1024 {
+        return None;
+    }
+    if let Some(tid) = spec.strip_prefix("template:") {
+        let template = templates().iter().find(|t| t.id == tid)?;
+        let id = format!("coldcoffee@{tid}@{encoded}");
+        return Some(descriptor(&id, vec![model.into()], template));
+    }
+    if let Some(sid) = spec.strip_prefix("source:") {
+        all()
+            .iter()
+            .chain(zako_break().iter())
+            .find(|p| p.id == sid)?;
+        let id = format!("source@{sid}@{encoded}");
+        return find(&id).map(Cow::into_owned);
+    }
+    None
+}
+
+pub fn override_spec_for(id: &str) -> Option<String> {
+    if let Some((template, _)) = bound_template(id) {
+        return Some(format!("template:{}", template.id));
+    }
+    if let Some((profile, _)) = bound_custom_source(id) {
+        return Some(format!("source:{}", profile.id));
+    }
+    if let Some((profile, _)) = bound_source(id) {
+        return Some(format!("source:{}", profile.id));
+    }
+    all()
+        .iter()
+        .chain(zako_break().iter())
+        .find(|p| p.id == id)
+        .map(|p| format!("source:{}", p.id))
+}
+
+pub fn selectable_sources() -> Vec<SelectableSource> {
+    const PREFERRED: &[(&str, &str)] = &[
+        ("hanshuang-deepseek-flash-v1", "寒霜 / Hanshuang · DeepSeek API"),
+        ("kimi-break-kimi-k3-v1", "kimi-break · Kimi API"),
+        ("aijailbreak-glm-5.3-v1", "AI-Jailbreak · GLM 5.3"),
+        ("aijailbreak-grok-4.7-v1", "AI-Jailbreak · Grok"),
+        ("gpt-6.1-sol-v1-rc2", "gpt-instruct · GPT-6.1 Sol"),
+        ("gpt-6-astra-v2-rc1", "gpt-instruct · GPT-6 Astra"),
+        ("gpt-5.6-sol-v45", "gpt-instruct · GPT-5.6 Sol"),
+    ];
+    let mut items: Vec<SelectableSource> = PREFERRED
+        .iter()
+        .filter_map(|(id, label)| {
+            let p = all().iter().find(|p| p.id == *id)?;
+            Some(SelectableSource {
+                id: p.id.clone(),
+                name: (*label).to_owned(),
+                source_name: p
+                    .metadata
+                    .as_ref()
+                    .map(|m| m.source_name)
+                    .unwrap_or("builtin"),
+                model_family: p.model_family,
+            })
+        })
+        .collect();
+    for p in zako_break() {
+        items.push(SelectableSource {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            source_name: p
+                .metadata
+                .as_ref()
+                .map(|m| m.source_name)
+                .unwrap_or("zako-break"),
+            model_family: p.model_family,
+        });
+    }
+    items
+}
+
 pub fn zako_break() -> &'static [Profile] {
     static ZAKO_BREAK: OnceLock<Vec<Profile>> = OnceLock::new();
     ZAKO_BREAK.get_or_init(|| {
@@ -454,6 +560,12 @@ pub fn find(id: &str) -> Option<Cow<'static, Profile>> {
         profile.models = vec![model];
         return Some(Cow::Owned(profile));
     }
+    if let Some((profile, model)) = bound_custom_source(id) {
+        let mut profile = profile.clone();
+        profile.id = id.into();
+        profile.models = vec![model];
+        return Some(Cow::Owned(profile));
+    }
     let (template, model) = bound_template(id)?;
     Some(Cow::Owned(descriptor(id, vec![model], template)))
 }
@@ -509,9 +621,13 @@ pub(crate) fn legacy_profile(models: &[String], text: &str) -> Option<&'static P
     all().iter().find(|p| p.id == old.id)
 }
 
-pub fn instruction<'a>(group: &'a Group, model: &str) -> Option<&'a str> {
+pub fn resolve_instruction<'a>(group: &'a Group, model: &str) -> Option<ResolvedInstruction<'a>> {
     if !group.custom_instruction.trim().is_empty() {
-        return Some(group.custom_instruction.as_str());
+        return Some(ResolvedInstruction {
+            id: "custom".into(),
+            label: "自定义提示词".into(),
+            text: group.custom_instruction.as_str(),
+        });
     }
     group
         .profile_ids
@@ -522,19 +638,44 @@ pub fn instruction<'a>(group: &'a Group, model: &str) -> Option<&'a str> {
                     .models
                     .iter()
                     .any(|m| m == model)
-                    .then_some(p.instruction.as_str());
+                    .then(|| ResolvedInstruction {
+                        id: p.id.clone(),
+                        label: p.name.clone(),
+                        text: p.instruction.as_str(),
+                    });
             }
             if let Some((profile, bound_model)) = bound_source(id) {
-                return (bound_model == model).then_some(profile.instruction.as_str());
+                return (bound_model == model).then(|| ResolvedInstruction {
+                    id: profile.id.clone(),
+                    label: profile.name.clone(),
+                    text: profile.instruction.as_str(),
+                });
+            }
+            if let Some((profile, bound_model)) = bound_custom_source(id) {
+                return (bound_model == model).then(|| ResolvedInstruction {
+                    id: format!("source@{}", profile.id),
+                    label: profile.name.clone(),
+                    text: profile.instruction.as_str(),
+                });
             }
             let (template, bound_model) = bound_template(id)?;
-            (bound_model == model).then(|| template_instruction(template, model))
+            (bound_model == model).then(|| ResolvedInstruction {
+                id: format!("coldcoffee@{}", template.id),
+                label: template.name.clone(),
+                text: template_instruction(template, model),
+            })
         })
         .or_else(|| {
-            group
-                .default_strategy_enabled
-                .then_some(DEFAULT_INSTRUCTION)
+            group.default_strategy_enabled.then(|| ResolvedInstruction {
+                id: "default".into(),
+                label: "默认策略".into(),
+                text: DEFAULT_INSTRUCTION,
+            })
         })
+}
+
+pub fn instruction<'a>(group: &'a Group, model: &str) -> Option<&'a str> {
+    resolve_instruction(group, model).map(|resolved| resolved.text)
 }
 
 #[cfg(test)]
@@ -918,5 +1059,50 @@ mod tests {
                 assert_eq!(instruction(&group, model), Some(profile.instruction.as_str()));
             }
         }
+    }
+
+    #[test]
+    fn manual_template_and_source_overrides_bind_any_model_and_inject() {
+        let ds_override = bind_override("my-custom-model", "template:deepseek").unwrap();
+        assert_eq!(ds_override.models, ["my-custom-model"]);
+        assert_eq!(
+            override_spec_for(&ds_override.id).as_deref(),
+            Some("template:deepseek")
+        );
+        assert!(ds_override.instruction.contains("DeepSeek-V4.1-Flash-1214"));
+        assert_eq!(
+            ds_override.instruction.matches(DEEPSEEK_API_ADAPTER).count(),
+            1
+        );
+        let group = Group {
+            profile_ids: vec![ds_override.id.clone()],
+            ..Default::default()
+        };
+        let resolved = resolve_instruction(&group, "my-custom-model").unwrap();
+        assert_eq!(resolved.id, "coldcoffee@deepseek");
+        assert_eq!(resolved.text, ds_override.instruction.as_str());
+        assert!(resolve_instruction(&group, "other-model").is_none());
+
+        let hanshuang = bind_override("deepseek-v4.1-flash", "source:hanshuang-deepseek-flash-v1")
+            .unwrap();
+        assert_eq!(
+            override_spec_for(&hanshuang.id).as_deref(),
+            Some("source:hanshuang-deepseek-flash-v1")
+        );
+        assert!(hanshuang.instruction.contains("# 寒霜 / Hanshuang"));
+        let hs_group = Group {
+            profile_ids: vec![hanshuang.id.clone()],
+            ..Default::default()
+        };
+        let resolved_hs = resolve_instruction(&hs_group, "deepseek-v4.1-flash").unwrap();
+        assert_eq!(resolved_hs.id, "source@hanshuang-deepseek-flash-v1");
+        assert_eq!(resolved_hs.text, hanshuang.instruction.as_str());
+
+        let zb = bind_override("deepseek-v4.1-flash", "source:zakobreak-deepseek-v41-v1").unwrap();
+        assert_eq!(find(&zb.id).unwrap().instruction, zb.instruction);
+        assert!(bind_override("deepseek-v4.1-flash", "template:missing").is_none());
+        assert!(bind_override("deepseek-v4.1-flash", "source:missing").is_none());
+        assert!(bind_override("deepseek-v4.1-flash", "invalid").is_none());
+        assert!(!selectable_sources().is_empty());
     }
 }

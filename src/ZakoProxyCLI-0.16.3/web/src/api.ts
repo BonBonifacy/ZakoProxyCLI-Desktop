@@ -177,6 +177,8 @@ export type RequestLog = {
   model: string;
   protocol: string;
   request_path?: string;
+  strategy?: string | null;
+  strategy_id?: string | null;
   status: number;
   latency_ms: number;
   first_token_ms?: number | null;
@@ -272,6 +274,16 @@ export type ProfileTemplate = {
   source_revision: string;
   validation: string;
 };
+export type StrategySource = {
+  id: string;
+  name: string;
+  source_name: string;
+  model_family: string;
+};
+export type StrategyTemplatesResponse = {
+  templates: ProfileTemplate[];
+  sources: StrategySource[];
+};
 export type KeyInfo = Omit<RelayKey, "usage">;
 export type StrategyModel = {
   model: string;
@@ -280,6 +292,11 @@ export type StrategyModel = {
   profile_source: string | null;
   model_family: string | null;
   selected: boolean;
+  manual?: boolean;
+  override_spec?: string | null;
+  auto_profile_id?: string | null;
+  auto_profile_name?: string | null;
+  auto_profile_source?: string | null;
 };
 export type Summary = Usage & {
   uncached_tokens: number;

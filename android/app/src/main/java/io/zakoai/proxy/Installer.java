@@ -34,7 +34,7 @@ final class Installer {
     static synchronized void syncAssets(Context context) throws IOException {
         File web = webDir(context);
         File stamp = new File(context.getFilesDir(), STAMP);
-        if (stamp.isFile() && entryMatches(web)) {
+        if (stamp.isFile() && entryMatches(context, web)) {
             return;
         }
         deleteTree(web);
@@ -48,15 +48,19 @@ final class Installer {
         android.util.Log.i("ZakoAI", "console assets extracted to " + web);
     }
 
-    /** The extracted index.html must reference assets that are actually on disk. */
-    private static boolean entryMatches(File web) {
+    /** The extracted index.html must match the bundled APK copy and reference existing assets. */
+    private static boolean entryMatches(Context context, File web) {
         File index = new File(web, "index.html");
         if (!index.isFile()) {
             return false;
         }
         try {
-            String html = new String(
-                    java.nio.file.Files.readAllBytes(index.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            byte[] extracted = java.nio.file.Files.readAllBytes(index.toPath());
+            byte[] bundled = readAssetBytes(context.getAssets(), "web/index.html");
+            if (!java.util.Arrays.equals(extracted, bundled)) {
+                return false;
+            }
+            String html = new String(extracted, java.nio.charset.StandardCharsets.UTF_8);
             java.util.regex.Matcher matcher = java.util.regex.Pattern
                     .compile("/assets/([A-Za-z0-9_.-]+[.]js)")
                     .matcher(html);
@@ -68,6 +72,18 @@ final class Installer {
             return true;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    private static byte[] readAssetBytes(AssetManager assets, String path) throws IOException {
+        try (InputStream in = assets.open(path);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return out.toByteArray();
         }
     }
 

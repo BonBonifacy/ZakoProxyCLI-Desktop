@@ -434,6 +434,7 @@ static class Payload
 
             ShellForm.Home = PickHome();
             int written = 0;
+            int skipped = 0;
             using (var archive = ZipFile.OpenRead(zipPath))
             {
                 foreach (var entry in archive.Entries)
@@ -455,12 +456,18 @@ static class Payload
                     }
                     catch (IOException)
                     {
-                        // A running server may hold its own image; keep the existing copy.
+                        skipped++;
+                        ShellForm.Log("skipped locked runtime file: " + entry.FullName);
                     }
                 }
             }
-            File.WriteAllText(stamp, want, Encoding.UTF8);
-            return "已展开内置运行时：" + written + " 个文件 → " + ShellForm.Home;
+            if (skipped == 0)
+            {
+                File.WriteAllText(stamp, want, Encoding.UTF8);
+                return "已展开内置运行时：" + written + " 个文件 → " + ShellForm.Home;
+            }
+            try { if (File.Exists(stamp)) File.Delete(stamp); } catch { }
+            return "警告：" + skipped + " 个运行时文件被占用未覆盖（已更新 " + written + " 个），请先退出旧实例后重启程序。";
         }
         finally
         {

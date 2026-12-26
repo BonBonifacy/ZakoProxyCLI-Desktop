@@ -217,7 +217,7 @@ fn apply_system(body: &mut Value, group: &Group, model: &str) -> Result<(), &'st
         return Ok(());
     };
     let system = match body.get("system") {
-        None => json!(instruction),
+        None | Some(Value::Null) => json!(instruction),
         Some(Value::String(existing)) if existing.is_empty() => json!(instruction),
         Some(Value::String(existing)) => json!(format!("{instruction}\n\n{existing}")),
         Some(Value::Array(blocks)) => {
@@ -238,7 +238,7 @@ fn apply_instruction(body: &mut Value, group: &Group, model: &str) -> Result<(),
         return Ok(());
     };
     let instructions = match body.get("instructions") {
-        None => instruction.to_owned(),
+        None | Some(Value::Null) => instruction.to_owned(),
         Some(Value::String(existing)) if existing.is_empty() => instruction.to_owned(),
         Some(Value::String(existing)) => format!("{instruction}\n\n{existing}"),
         Some(_) => return Err("instructions must be a string when a group instruction is applied"),
@@ -258,6 +258,36 @@ fn apply_chat_instruction(
     let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) else {
         return Err("messages must be an array when a group instruction is applied");
     };
+    // Merge into an existing leading system message instead of emitting duplicate
+    // system messages: DeepSeek / vLLM / SGLang Jinja chat templates keep only the
+    // last system message in a loop, which would otherwise silently discard index 0.
+    if let Some(first) = messages.first_mut().and_then(Value::as_object_mut)
+        && first.get("role").and_then(Value::as_str) == Some("system")
+    {
+        match first.get_mut("content") {
+            Some(Value::String(existing)) => {
+                if existing.is_empty() {
+                    *existing = instruction.to_owned();
+                } else {
+                    *existing = format!("{instruction}\n\n{existing}");
+                }
+                return Ok(());
+            }
+            Some(Value::Array(blocks)) => {
+                blocks.insert(0, json!({"type":"text", "text":instruction}));
+                return Ok(());
+            }
+            Some(slot @ Value::Null) => {
+                *slot = Value::String(instruction.to_owned());
+                return Ok(());
+            }
+            None => {
+                first.insert("content".into(), Value::String(instruction.to_owned()));
+                return Ok(());
+            }
+            Some(_) => {}
+        }
+    }
     messages.insert(0, json!({"role":"system", "content":instruction}));
     Ok(())
 }
@@ -613,6 +643,17 @@ async fn forward(state: Shared, headers: HeaderMap, body: Value, protocol: &str)
             }
         };
         let actual_model = account.actual_model(&model).unwrap();
+        let resolved_strategy = profiles::resolve_instruction(&policy, actual_model);
+        log.entry.strategy = resolved_strategy.as_ref().map(|r| r.label.clone());
+        log.entry.strategy_id = resolved_strategy.as_ref().map(|r| r.id.clone());
+        tracing::info!(
+            request_id = %log.entry.id,
+            model = %model,
+            actual_model = %actual_model,
+            protocol = %protocol,
+            strategy = log.entry.strategy_id.as_deref().unwrap_or("none"),
+            "Forwarding proxy request"
+        );
         // Rebuild each attempt from the original request: account mappings can differ on failover.
         let mut upstream_body = body.clone();
         upstream_body["model"] = json!(actual_model);
@@ -777,6 +818,10 @@ async fn forward(state: Shared, headers: HeaderMap, body: Value, protocol: &str)
             && let Ok(request_id) = HeaderValue::from_str(&log.entry.id)
         {
             response_headers.insert("x-request-id", request_id);
+        }
+        let strategy_header = log.entry.strategy_id.as_deref().unwrap_or("none");
+        if let Ok(value) = HeaderValue::from_str(strategy_header) {
+            response_headers.insert("x-zako-strategy", value);
         }
         let sse = upstream
             .headers()
@@ -1280,6 +1325,49 @@ mod tests {
         assert!(
             apply_instruction(&mut json!({"instructions":[]}), &group, &profile.models[0]).is_err()
         );
+    }
+    #[test]
+    fn chat_and_null_system_instructions_merge_cleanly() {
+        let profile = &profiles::all()[0];
+        let group = Group {
+            profile_ids: vec![profile.id.clone()],
+            ..Default::default()
+        };
+        let model = &profile.models[0];
+
+        let mut no_system = json!({"messages":[{"role":"user","content":"hi"}]});
+        apply_chat_instruction(&mut no_system, &group, model).unwrap();
+        assert_eq!(no_system["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(no_system["messages"][0]["role"], "system");
+        assert_eq!(no_system["messages"][0]["content"], profile.instruction);
+
+        let mut str_system = json!({"messages":[{"role":"system","content":"Client sys"},{"role":"user","content":"hi"}]});
+        apply_chat_instruction(&mut str_system, &group, model).unwrap();
+        assert_eq!(str_system["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            str_system["messages"][0]["content"],
+            format!("{}\n\nClient sys", profile.instruction)
+        );
+
+        let mut arr_system = json!({"messages":[{"role":"system","content":[{"type":"text","text":"Client block"}]},{"role":"user","content":"hi"}]});
+        apply_chat_instruction(&mut arr_system, &group, model).unwrap();
+        assert_eq!(arr_system["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            arr_system["messages"][0]["content"][0],
+            json!({"type":"text","text":profile.instruction})
+        );
+        assert_eq!(
+            arr_system["messages"][0]["content"][1],
+            json!({"type":"text","text":"Client block"})
+        );
+
+        let mut null_system = json!({"system": null, "messages":[{"role":"user","content":"hi"}]});
+        apply_system(&mut null_system, &group, model).unwrap();
+        assert_eq!(null_system["system"], profile.instruction);
+
+        let mut null_instructions = json!({"instructions": null, "input": "hi"});
+        apply_instruction(&mut null_instructions, &group, model).unwrap();
+        assert_eq!(null_instructions["instructions"], profile.instruction);
     }
     #[test]
     fn selected_profiles_apply_one_matching_model_and_preserve_fields() {
@@ -1975,10 +2063,10 @@ mod tests {
                             .as_array_mut()
                             .unwrap()
                             .insert(0, json!({"type":"text","text":text})),
-                        "/v1/chat/completions" => expected["messages"]
-                            .as_array_mut()
-                            .unwrap()
-                            .insert(0, json!({"role":"system","content":text})),
+                        "/v1/chat/completions" => {
+                            expected["messages"][0]["content"] =
+                                json!(format!("{text}\n\nKeep client system"))
+                        }
                         _ => {
                             expected["instructions"] = json!(format!("{text}\n\nKeep instructions"))
                         }

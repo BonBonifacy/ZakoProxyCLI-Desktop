@@ -284,6 +284,11 @@ function LogRow({ row }: { row: RequestLog }) {
             <Badge variant={statusTone} dot>
               {row.status || "未响应"} {statusLabel}
             </Badge>
+            {row.strategy && (
+              <span className="log-strategy-badge" title={`注入策略：${row.strategy}${row.strategy_id ? ` (${row.strategy_id})` : ""}`}>
+                <Badge>{row.strategy}</Badge>
+              </span>
+            )}
             {!!row.cyber && <Badge variant="amber">Cyber</Badge>}
             <span className="log-source" title={`账号：${account} · 密钥：${key}`}>
               {account} / {key}
@@ -312,6 +317,7 @@ function LogRow({ row }: { row: RequestLog }) {
             <div><dt>请求 ID</dt><dd className="mono">{row.id}</dd></div>
             <div><dt>请求时间</dt><dd>{new Date(row.timestamp * 1000).toLocaleString("zh-CN", { hour12: false })}</dd></div>
             <div><dt>模型 / 协议</dt><dd>{row.model || "—"} / {row.protocol || "—"}</dd></div>
+            <div><dt>注入策略</dt><dd>{row.strategy || "未注入（原样透传）"}{row.strategy_id && <span className="log-detail-id mono">{row.strategy_id}</span>}</dd></div>
             <div><dt>请求路径</dt><dd className="mono">{row.request_path || "—"}</dd></div>
             <div><dt>账号</dt><dd>{account}<span className="log-detail-id mono">{row.account_id || "—"}</span></dd></div>
             <div><dt>密钥</dt><dd>{key}<span className="log-detail-id mono">{row.key_id || "—"}</span></dd></div>

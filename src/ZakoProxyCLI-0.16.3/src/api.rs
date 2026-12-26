@@ -827,6 +827,8 @@ pub struct KeyInput {
     profile_ids: Option<Vec<String>>,
     #[serde(default, deserialize_with = "explicit_key_profiles")]
     strategy_models: Option<Vec<String>>,
+    #[serde(default)]
+    strategy_overrides: Option<BTreeMap<String, String>>,
     #[serde(default, deserialize_with = "explicit_default_strategy")]
     default_strategy_enabled: Option<bool>,
     #[serde(flatten)]
@@ -906,10 +908,15 @@ fn resolve_key_profiles(
     input: &KeyInput,
     existing: &[String],
 ) -> crate::store::Result<Vec<String>> {
-    if input.strategy_models.is_some() && input.profile_ids.is_some() {
+    if (input.strategy_models.is_some() || input.strategy_overrides.is_some())
+        && input.profile_ids.is_some()
+    {
         return Err("Specify strategy_models or profile_ids, not both".into());
     }
     let Some(models) = &input.strategy_models else {
+        if input.strategy_overrides.is_some() {
+            return Err("Specify strategy_models when using strategy_overrides".into());
+        }
         return key_profiles(
             config,
             &input.group_id,
@@ -932,8 +939,19 @@ fn resolve_key_profiles(
                 "Model {model} is not supported by this group's enabled accounts"
             ));
         }
-        let profile = profiles::model_profile(model, existing)
-            .ok_or_else(|| format!("No instruction profile is available for model {model}"))?;
+        let override_spec = input
+            .strategy_overrides
+            .as_ref()
+            .and_then(|map| map.get(model))
+            .map(|spec| spec.trim());
+        let profile = match override_spec {
+            Some("") | Some("auto") => profiles::model_profile(model, &[])
+                .ok_or_else(|| format!("No instruction profile is available for model {model}"))?,
+            Some(spec) => profiles::bind_override(model, spec)
+                .ok_or_else(|| format!("Invalid strategy override {spec} for model {model}"))?,
+            None => profiles::model_profile(model, existing)
+                .ok_or_else(|| format!("No instruction profile is available for model {model}"))?,
+        };
         selected.push(profile.id);
     }
     key_profiles(config, &input.group_id, selected, false)
@@ -985,6 +1003,7 @@ pub async fn update_key(
         // Editing a draft must not silently prune bindings for an offline model.
         // A group change or explicit selection still goes through normal validation.
         let selected = if input.strategy_models.is_none()
+            && input.strategy_overrides.is_none()
             && input.profile_ids.is_none()
             && input.group_id == existing.group_id
         {
@@ -1438,6 +1457,14 @@ pub async fn profile_templates(State(s): State<Shared>, h: HeaderMap) -> ApiResu
     Ok(Json(json!(profiles::templates())))
 }
 
+pub async fn strategy_templates(State(s): State<Shared>, h: HeaderMap) -> ApiResult<Value> {
+    auth(&s, &h)?;
+    Ok(Json(json!({
+        "templates": profiles::templates(),
+        "sources": profiles::selectable_sources(),
+    })))
+}
+
 #[derive(Deserialize)]
 pub struct StrategyModelsQuery {
     group_id: String,
@@ -1474,13 +1501,30 @@ pub async fn strategy_models(
             .into_iter()
             .map(|model| {
                 let profile = profiles::model_profile(model, selected);
+                let auto_profile = profiles::model_profile(model, &[]);
+                let is_selected = selected_models.contains(model);
+                let is_manual = is_selected
+                    && profile.as_ref().map(|p| p.id.as_str())
+                        != auto_profile.as_ref().map(|p| p.id.as_str());
+                let override_spec = if is_manual {
+                    profile
+                        .as_ref()
+                        .and_then(|p| profiles::override_spec_for(&p.id))
+                } else {
+                    None
+                };
                 json!({
                     "model": model,
                     "profile_id": profile.as_ref().map(|p| &p.id),
                     "profile_name": profile.as_ref().map(|p| &p.name),
                     "profile_source": profile.as_ref().and_then(|p| p.metadata.as_ref()).map(|m| m.source_name),
                     "model_family": profiles::model_family(model),
-                    "selected": selected_models.contains(model),
+                    "selected": is_selected,
+                    "manual": is_manual,
+                    "override_spec": override_spec,
+                    "auto_profile_id": auto_profile.as_ref().map(|p| &p.id),
+                    "auto_profile_name": auto_profile.as_ref().map(|p| &p.name),
+                    "auto_profile_source": auto_profile.as_ref().and_then(|p| p.metadata.as_ref()).map(|m| m.source_name),
                 })
             })
             .collect(),

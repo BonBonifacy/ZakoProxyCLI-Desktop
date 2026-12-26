@@ -224,6 +224,7 @@ pub fn app(state: Shared) -> Router {
         .route("/api/profiles", get(api::profiles))
         .route("/api/profiles/{id}", get(api::profile_detail))
         .route("/api/profile-templates", get(api::profile_templates))
+        .route("/api/strategy-templates", get(api::strategy_templates))
         .route("/api/strategy-models", get(api::strategy_models))
         .route("/api/models/discover", post(api::discover))
         .route("/api/presets", get(api::presets))

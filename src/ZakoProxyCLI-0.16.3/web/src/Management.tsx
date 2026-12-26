@@ -21,10 +21,19 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, copy, errorMessage, number, time, tokenCount } from "./api";
-import type { Account, Group, ParsedCredential, StrategyModel, ProviderBinding, ProxyTestResult, RelayKey, KeyInfo, KeyPrompts } from "./api";
+import type { Account, Group, ParsedCredential, StrategyModel, StrategyTemplatesResponse, ProviderBinding, ProxyTestResult, RelayKey, KeyInfo, KeyPrompts } from "./api";
 import { PromptEditor } from "./PromptEditor";
 import { emptyPrompts, promptChanges, instructionError } from "./keyPrompts";
-import { selectedStrategyModels, toggleStrategyModel } from "./strategyModels";
+import {
+  applyStrategyOverride,
+  buildStrategyOverridesPayload,
+  describeStrategyChoice,
+  initialStrategyOverrides,
+  selectedStrategyModels,
+  toggleStrategyModel,
+} from "./strategyModels";
+import type { StrategyOverrides } from "./strategyModels";
+import { StrategyTemplatePicker } from "./StrategyTemplatePicker";
 import {
   Badge,
   Button,
@@ -1570,6 +1579,7 @@ function KeyForm({
   );
   const [enabled, setEnabled] = useState(relayKey?.enabled ?? true);
   const [models, setModels] = useState<string[] | null>(null);
+  const [overrides, setOverrides] = useState<StrategyOverrides | null>(null);
   const [defaultStrategyEnabled, setDefaultStrategyEnabled] = useState(
     relayKey?.default_strategy_enabled ?? false,
   );
@@ -1582,9 +1592,14 @@ function KeyForm({
   const optionsQuery = useResource<StrategyModel[]>(selectedGroup
     ? "/strategy-models?" + new URLSearchParams({ group_id: group, ...(relayKey ? { key_id: relayKey.id } : {}) })
     : null);
+  const templatesQuery = useResource<StrategyTemplatesResponse>("/strategy-templates");
   const options = optionsQuery.data ?? none;
   const optionsReady = Boolean(optionsQuery.data && !optionsQuery.loading && !optionsQuery.error);
-  const selectedModels = selectedStrategyModels(options, models);
+  const activeOverrides = useMemo(
+    () => overrides ?? initialStrategyOverrides(options),
+    [overrides, options],
+  );
+  const selectedModels = selectedStrategyModels(options, models, activeOverrides);
   const visibleModels = useMemo(() => {
     const query = profileSearch.trim().toLowerCase();
     return options.filter((item) => item.model.toLowerCase().includes(query))
@@ -1592,11 +1607,15 @@ function KeyForm({
   }, [options, profileSearch]);
 
   useEffect(() => {
-    if (optionsReady) setModels((current) => selectedStrategyModels(options, current));
+    if (!optionsReady) return;
+    const resolvedOverrides = overrides ?? initialStrategyOverrides(options);
+    if (overrides === null) setOverrides(resolvedOverrides);
+    setModels((current) => selectedStrategyModels(options, current, resolvedOverrides));
   }, [options, optionsReady]);
 
   function selectGroup(groupId: string) {
     setModels(selectedModels);
+    setOverrides(activeOverrides);
     setGroup(groupId);
     setProfileSearch("");
   }
@@ -1613,6 +1632,8 @@ function KeyForm({
     setBusy(true);
     setError("");
     try {
+      const overridePayload = buildStrategyOverridesPayload(options, selectedModels, activeOverrides);
+      const sendModels = selectionChanged || relayKey?.group_id !== group;
       const result = await api<{ key?: string }>(
         relayKey ? `/keys/${relayKey.id}` : "/keys",
         relayKey ? "PUT" : "POST",
@@ -1620,7 +1641,10 @@ function KeyForm({
           name: name.trim(),
           group_id: group,
           enabled,
-          ...((selectionChanged || relayKey?.group_id !== group) && { strategy_models: selectedModels }),
+          ...(sendModels && {
+            strategy_models: selectedModels,
+            ...(Object.keys(overridePayload).length ? { strategy_overrides: overridePayload } : {}),
+          }),
           default_strategy_enabled: defaultStrategyEnabled,
           ...promptChanges(initialPrompts, prompts),
         },
@@ -1697,17 +1721,20 @@ function KeyForm({
             aria-label="破甲模型列表"
             tabIndex={0}
           >
-            {visibleModels.map((item) => (
-              <div className="profile-option" key={item.model}>
+            {visibleModels.map((item) => {
+              const choice = describeStrategyChoice(item, activeOverrides, templatesQuery.data);
+              const canCheck = Boolean(choice.spec || item.profile_id || item.auto_profile_id);
+              return (
+              <div className={`profile-option${choice.isManual ? " is-manual" : ""}`} key={item.model}>
                 <label className="profile-choice">
                   <input
                     type="checkbox"
                     aria-label={item.model}
-                    disabled={!item.profile_id}
+                    disabled={!canCheck}
                     checked={selectedModels.includes(item.model)}
                     onChange={(event) => {
                       setSelectionChanged(true);
-                      setModels(toggleStrategyModel(options, selectedModels, item.model, event.target.checked));
+                      setModels(toggleStrategyModel(options, selectedModels, item.model, event.target.checked, activeOverrides));
                     }}
                   />
                   <span className="profile-checkbox" aria-hidden="true">
@@ -1715,11 +1742,27 @@ function KeyForm({
                   </span>
                   <span className="profile-description">
                     <strong>{item.model}</strong>
-                    <small>{item.profile_id ? `来源：${item.profile_source ?? item.profile_name}` : "暂无匹配策略"}</small>
+                    <small>{choice.label}</small>
                   </span>
                 </label>
+                <div className="profile-option-actions">
+                  <StrategyTemplatePicker
+                    model={item.model}
+                    value={choice.spec}
+                    autoLabel={choice.autoLabel}
+                    catalog={templatesQuery.data}
+                    disabled={busy || !optionsReady || prompts.custom_instruction_enabled}
+                    onChange={(spec) => {
+                      setSelectionChanged(true);
+                      const next = applyStrategyOverride(options, selectedModels, activeOverrides, item.model, spec);
+                      setOverrides(next.overrides);
+                      setModels(next.models);
+                    }}
+                  />
+                </div>
               </div>
-            ))}
+              );
+            })}
             {visibleModels.length === 0 && (!selectedGroup || optionsReady) && (
               <p className="profile-empty">
                 {!selectedGroup

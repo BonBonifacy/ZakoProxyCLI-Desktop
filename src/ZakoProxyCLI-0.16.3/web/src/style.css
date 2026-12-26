@@ -870,8 +870,45 @@ td strong { font-weight: 700; color: var(--ink); }
 .profile-description { flex: 1; min-width: 0; }
 .profile-description > strong { font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
 .profile-description > small { display: block; font-size: 11px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
-.profile-option:has(input:disabled) { opacity: 0.6; }
+.profile-option:has(input:disabled) { opacity: 0.72; }
 .profile-option:has(input:disabled) .profile-choice { cursor: not-allowed; }
+.profile-option.is-manual { border-color: var(--pink-300); }
+.profile-option-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding-left: 30px; }
+.profile-template-picker { display: inline-flex; max-width: 100%; }
+.profile-template-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--pill);
+  background: #fff;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+.profile-template-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-template-trigger > svg { flex-shrink: 0; color: var(--pink-500); }
+.profile-template-trigger:hover:not(:disabled), .profile-template-trigger.is-open { border-color: var(--pink-400); background: var(--pink-50); color: var(--pink-700); }
+.profile-template-trigger.is-manual { border-color: var(--pink-400); background: var(--pink-100); color: var(--pink-700); }
+.profile-template-trigger:focus-visible { outline: 2px solid var(--pink-500); outline-offset: 2px; }
+.profile-template-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.profile-template-chevron { transition: transform 180ms var(--ease-out); }
+.profile-template-trigger.is-open .profile-template-chevron { transform: rotate(180deg); }
+.profile-template-menu { padding: 6px; }
+.profile-template-group + .profile-template-group { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.profile-template-option { align-items: flex-start; padding: 8px 10px; }
+.profile-template-option-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.profile-template-option-text > strong { font-size: 12.5px; font-weight: 700; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-template-option-text > small { font-size: 11px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-strategy-badge { max-width: 240px; display: inline-flex; overflow: hidden; }
+.log-strategy-badge .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-fieldset:disabled .profile-option { opacity: 0.6; cursor: wait; }
 .default-strategy-setting { display: grid; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1.5px dashed var(--line-strong); }
 .default-strategy-setting .toggle-label { width: fit-content; max-width: 100%; min-height: 32px; }

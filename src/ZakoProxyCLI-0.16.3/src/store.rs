@@ -299,6 +299,10 @@ pub struct RequestLog {
     #[serde(default)]
     pub request_path: String,
     #[serde(default)]
+    pub strategy: Option<String>,
+    #[serde(default)]
+    pub strategy_id: Option<String>,
+    #[serde(default)]
     pub error: Option<String>,
 }
 pub const LOG_PAGE_SIZE: u64 = 20;
